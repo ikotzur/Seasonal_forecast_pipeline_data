@@ -1,6 +1,6 @@
 # Seasonal Fire Forecast Pipeline — Minimal Code Manual
 
-This directory (`pipeline_code_minimal/`) is a **code-only, minimal distribution** of the master update pipeline (`run_all_pipelines.sh`) for the **25 dynamic predictor NetCDF cubes** used by the Seasonal Fire Forecasting model.
+This directory is a **code-only, minimal distribution** of the master update pipeline (`run_all_pipelines.sh`) for the **25 dynamic predictor NetCDF cubes** used by the Seasonal Fire Forecasting model.
 
 It preserves the exact directory layout of the production pipeline on NCI Gadi while **excluding** all data cubes (`.nc`), intermediate rasters/GeoPackages (`.tif`, `.gpkg`, `.npy`, `.shp`), API credentials (`.credentials/`), Python/conda environments (`.envs/`), logs, reports, and legacy/rebuild scripts.
 
@@ -9,7 +9,7 @@ It preserves the exact directory layout of the production pipeline on NCI Gadi w
 ## 1. Repository Layout
 
 ```text
-pipeline_code_minimal/
+Seasonal_forecast_pipeline_data/
 ├── run_all_pipelines.sh              # Master orchestrator (run from login node)
 ├── check_cube_dates.py               # Verifies start/end month & band count of all 25 cubes
 ├── generate_predictor_reports.pbs    # Step 7: diagnostic stats + maps/timeseries
