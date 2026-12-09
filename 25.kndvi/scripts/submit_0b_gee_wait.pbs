@@ -1,0 +1,159 @@
+#!/bin/bash
+#PBS -N gee_kndvi_wait
+#PBS -P ey42
+#PBS -q copyq
+#PBS -l walltime=00:30:00
+#PBS -l mem=4GB
+#PBS -l ncpus=1
+#PBS -l storage=scratch/ey42
+#PBS -l wd
+#PBS -m abe
+#PBS -o logs/
+#PBS -e logs/
+
+# Ensure the log directory exists
+mkdir -p logs/
+
+if [ -f "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh" ]; then
+    source "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh"
+fi
+
+# Check if START_DATE and END_DATE were provided via qsub
+if [ -z "$START_DATE" ] || [ -z "$END_DATE" ]; then
+    echo "Error: START_DATE and END_DATE must be provided."
+    echo "Usage: qsub -v START_DATE=2026-07-01,END_DATE=2026-08-01 submit_0b_gee_wait.pbs"
+    exit 1
+fi
+
+START_YEAR=$(echo $START_DATE | cut -d'-' -f1)
+END_YEAR=$(echo $END_DATE | cut -d'-' -f1)
+RECOVERY_YEAR=$((START_YEAR - 1))
+NCI_PROJECT=${NCI_PROJECT:-ey42}
+
+echo "=========================================================="
+echo "Checking GEE Export Job Status"
+echo "Start Date: $START_DATE"
+echo "End Date: $END_DATE"
+echo "=========================================================="
+
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/conda_envs/minicube
+
+if [ "$SKIP_GEE_CHECK" == "1" ] || [ "${START_FROM_STEP:-0}" -ge 4 ]; then
+    # Bypass the GEE status check and treat exports as complete
+    # Usage: qsub -v START_DATE=...,END_DATE=...,START_FROM_STEP=4 submit_0b_gee_wait.pbs
+    echo "⚠️  Bypassing GEE task status check (START_FROM_STEP=${START_FROM_STEP})."
+    PYTHON_EXIT_CODE=0
+else
+    # Run the python script with --wait-once to check if tasks are running
+    python3 0_gee_export.py --start "$START_DATE" --end "$END_DATE" --wait-only --wait-once
+
+    # Capture the exit status of the python script
+    PYTHON_EXIT_CODE=$?
+fi
+
+if [ $PYTHON_EXIT_CODE -eq 99 ]; then
+    echo "GEE Export Tasks are still running."
+    echo "Resubmitting wait job in 30 minutes..."
+    # Resubmit itself with a 30 minute delay (preserving HOLD_JOBS if set)
+    WAIT_VARS="START_DATE=$START_DATE,END_DATE=$END_DATE,NCI_PROJECT=$NCI_PROJECT"
+    if [ -n "${HOLD_JOBS:-}" ]; then
+        WAIT_VARS="${WAIT_VARS},HOLD_JOBS=${HOLD_JOBS}"
+    fi
+    qsub -P $NCI_PROJECT -l storage=scratch/$NCI_PROJECT+scratch/ey42 -a $(date -d "+30 minutes" +%Y%m%d%H%M) -v "$WAIT_VARS" submit_0b_gee_wait.pbs
+    exit 0
+elif [ $PYTHON_EXIT_CODE -eq 0 ]; then
+    echo "Triggering pipeline..."
+    START_STEP=${START_FROM_STEP:-1}
+    
+    if [ "$START_STEP" -ge 4 ]; then
+        echo "🚀 START_FROM_STEP=$START_STEP: Skipping Steps 1 and 2."
+        JOB2_DEP=""
+    else
+        # Submit Step 1 (Rclone Sync), passing BOTH years
+        JOB1=$(qsub -P $NCI_PROJECT -l storage=scratch/$NCI_PROJECT+scratch/ey42 -v START_YEAR=$START_YEAR,END_YEAR=$END_YEAR,NCI_PROJECT=$NCI_PROJECT submit_1_rclone_gdrive_copy_batch.pbs)
+        echo "Step 1 (Rclone Sync) Submitted: $JOB1"
+
+        # Submit Step 2 (Compress TIFs), dependent on Step 1
+        JOB2=$(qsub -P $NCI_PROJECT -l storage=scratch/$NCI_PROJECT+scratch/ey42 -v NCI_PROJECT=$NCI_PROJECT -W depend=afterok:$JOB1 submit_2_compress_tifs.pbs)
+        echo "Step 2 Submitted: $JOB2"
+        JOB2_DEP="-W depend=afterok:$JOB2"
+    fi
+
+    # Submit Step 4 (Monthly 500m kNDVI Downsample), dependent on Step 2 (if run)
+    if [ "$START_STEP" -le 4 ]; then
+        echo "Submitting Step 4 as 13 individual tile jobs..."
+        JOB4_DEPENDS=""
+        for idx in {0..12}; do
+            JOB_ID=$(qsub -P $NCI_PROJECT -l storage=scratch/$NCI_PROJECT+scratch/ey42 -v START_DATE=$START_DATE,END_DATE=$END_DATE,TARGET_DATE=$START_DATE,TILE_INDEX=$idx,NCI_PROJECT=$NCI_PROJECT $JOB2_DEP submit_4_process_kndvi_monthly_500m.pbs)
+            if [ -z "$JOB_ID" ]; then
+                echo "❌ Fatal Error: Job 4 ($idx) failed to submit. Halting pipeline."
+                exit 1
+            fi
+            JOB4_DEPENDS="${JOB4_DEPENDS}:${JOB_ID}"
+        done
+        JOB4_DEPENDS=${JOB4_DEPENDS#:} # Trim leading colon
+        JOB4_DEP_ARG="-W depend=afterok:$JOB4_DEPENDS"
+        echo "Step 4 Submitted successfully."
+    else
+        echo "⏭️  Skipping Step 4 (START_FROM_STEP=$START_STEP)."
+        JOB4_DEP_ARG=""
+    fi
+
+    # Submit Step 5 (500m Stateful Pulse Tracking), dependent on Step 4 (if run)
+    if [ "$START_STEP" -le 5 ]; then
+        echo "Submitting Step 5 as 13 individual tile jobs..."
+        JOB5_DEPENDS=""
+        for idx in {0..12}; do
+            JOB_ID=$(qsub -P $NCI_PROJECT -l storage=scratch/$NCI_PROJECT+scratch/ey42 -v START_DATE=$START_DATE,END_DATE=$END_DATE,TARGET_DATE=$START_DATE,TILE_INDEX=$idx,NCI_PROJECT=$NCI_PROJECT $JOB4_DEP_ARG submit_5_process_500m_pulse_tracking.pbs)
+            if [ -z "$JOB_ID" ]; then
+                echo "❌ Fatal Error: Job 5 ($idx) failed to submit. Halting pipeline."
+                exit 1
+            fi
+            JOB5_DEPENDS="${JOB5_DEPENDS}:${JOB_ID}"
+        done
+        JOB5_DEPENDS=${JOB5_DEPENDS#:} # Trim leading colon
+        JOB5_DEP_ARG="-W depend=afterok:$JOB5_DEPENDS"
+        echo "Step 5 Submitted successfully."
+    else
+        echo "⏭️  Skipping Step 5 (START_FROM_STEP=$START_STEP)."
+        JOB5_DEP_ARG=""
+    fi
+
+    # Submit Step 6 (Assemble 500m Spatial Mosaic), dependent on Step 5 (if run)
+    if [ "$START_STEP" -le 6 ]; then
+        JOB6=$(qsub -P $NCI_PROJECT -l storage=scratch/$NCI_PROJECT+scratch/ey42 -v START_DATE=$START_DATE,END_DATE=$END_DATE,TARGET_DATE=$START_DATE,NCI_PROJECT=$NCI_PROJECT $JOB5_DEP_ARG submit_6_assemble_500m_spatial_mosaic.pbs)
+        echo "Step 6 Submitted: $JOB6"
+        JOB8_DEP_ARG="-W depend=afterok:$JOB6"
+    else
+        echo "⏭️  Skipping Step 6 (START_FROM_STEP=$START_STEP)."
+        JOB8_DEP_ARG=""
+    fi
+
+    # Step 7 (Posthoc Adjust) is only for 2016 30m baseline calibration; skip for monthly 500m incremental updates
+
+    # Submit Step 8 (Concat HLS), dependent on Step 6 (if run)
+    if [ "$START_STEP" -le 8 ]; then
+        JOB8=$(qsub -P $NCI_PROJECT -l storage=scratch/$NCI_PROJECT+scratch/ey42 -v START_DATE=$START_DATE,END_DATE=$END_DATE,TARGET_DATE=$START_DATE,START_YEAR=$START_YEAR,END_YEAR=$END_YEAR,NCI_PROJECT=$NCI_PROJECT $JOB8_DEP_ARG submit_8_concat_hls.pbs)
+        echo "Step 8 Submitted: $JOB8"
+        JOB9_DEP_ARG="-W depend=afterok:$JOB8"
+    else
+        echo "⏭️  Skipping Step 8 (START_FROM_STEP=$START_STEP)."
+        JOB9_DEP_ARG=""
+    fi
+    
+    # Submit Step 9 (Report), dependent on Step 8 (if run)
+    JOB9=$(qsub -P $NCI_PROJECT -l storage=scratch/$NCI_PROJECT+scratch/ey42 -v NCI_PROJECT=$NCI_PROJECT $JOB9_DEP_ARG submit_9_report.pbs)
+    echo "Step 9 Submitted: $JOB9"
+
+    # Release any downstream master-pipeline held jobs (e.g. Steps 7 & 8) once Step 8 (concat_hls) finishes
+    if [ -n "${HOLD_JOBS:-}" ]; then
+        REL_JOB=$(qsub -P $NCI_PROJECT -l storage=scratch/$NCI_PROJECT+scratch/ey42 -v "HOLD_JOBS=${HOLD_JOBS}" $JOB9_DEP_ARG submit_release_holds.pbs)
+        echo "Downstream Hold Release Submitted: $REL_JOB (will qrls: $HOLD_JOBS after Step 8)"
+    fi
+    
+    echo "Rest of the pipeline successfully queued!"
+else
+    echo "Error: Python script exited with code $PYTHON_EXIT_CODE"
+    exit $PYTHON_EXIT_CODE
+fi

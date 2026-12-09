@@ -1,0 +1,56 @@
+#!/bin/bash
+#PBS -N download_firms
+#PBS -P ey42
+#PBS -q copyq
+#PBS -l walltime=02:00:00
+#PBS -l ncpus=1
+#PBS -l mem=8GB
+#PBS -l storage=scratch/ey42
+#PBS -l wd
+#PBS -j oe
+
+# NOTE: Uses Gadi's `copyq` queue because standard compute nodes (`normal`)
+# do not have outbound internet access to query https://firms.modaps.eosdis.nasa.gov/api/
+
+set -euo pipefail
+
+cd /scratch/ey42/ik6014/fireatlas/rasterise_outputs
+
+START_DATE="${START_DATE:-}"
+END_DATE="${END_DATE:-}"
+FIRMS_MAP_KEY="${FIRMS_MAP_KEY:-}"
+
+if [[ -f "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh" ]]; then
+    source "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh"
+fi
+
+if [[ -z "${FIRMS_MAP_KEY}" ]]; then
+    if [[ -f "${HOME}/.firms_map_key" ]]; then
+        FIRMS_MAP_KEY="$(head -n 1 "${HOME}/.firms_map_key" | tr -d '[:space:]')"
+    elif [[ -f "/scratch/ey42/ik6014/fireatlas/.firms_map_key" ]]; then
+        FIRMS_MAP_KEY="$(head -n 1 "/scratch/ey42/ik6014/fireatlas/.firms_map_key" | tr -d '[:space:]')"
+    elif [[ -f "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/firms_map_key" ]]; then
+        FIRMS_MAP_KEY="$(head -n 1 "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/firms_map_key" | tr -d '[:space:]')"
+    fi
+fi
+
+# Load Python environment
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/ik6014/conda_envs/fireatlas
+
+if [[ -z "${START_DATE}" || -z "${END_DATE}" ]]; then
+    AUTO_DATES="$(python3 -c 'from run_feds_pipeline import auto_detect_date_range; s, e = auto_detect_date_range(); print(f"{s},{e}")')"
+    START_DATE="${START_DATE:-${AUTO_DATES%,*}}"
+    END_DATE="${END_DATE:-${AUTO_DATES#*,}}"
+fi
+
+if [[ -z "${FIRMS_MAP_KEY}" ]]; then
+    echo "Error: FIRMS_MAP_KEY is not set and ~/.firms_map_key was not found." >&2
+    exit 1
+fi
+
+python3 download_firms_viirs.py \
+    --start-date "${START_DATE}" \
+    --end-date "${END_DATE}" \
+    --map-key "${FIRMS_MAP_KEY}"
+

@@ -1,0 +1,49 @@
+#!/bin/bash
+#PBS -P ey42
+#PBS -N hls_tile
+#PBS -q hugemem
+#PBS -l walltime=12:00:00
+#PBS -l mem=512GB
+#PBS -l ncpus=6
+#PBS -l jobfs=700GB
+#PBS -l storage=scratch/ey42+gdata/xc0
+
+#PBS -m abe
+#PBS -o logs/
+#PBS -e logs/
+#PBS -r y
+
+# Enable strict error trapping
+set -eo pipefail
+
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/conda_envs/minicube
+
+cd $PBS_O_WORKDIR
+
+# Ensure log directory is present first before trying to remove files inside it
+mkdir -p logs
+rm -f logs/live_array_hls_tile_${TILE_INDEX}.*
+
+export PYTHONUNBUFFERED=1
+
+echo "================================================================="
+echo " Starting Monthly 500m kNDVI Downsampling Cluster Array"
+echo " Active Target Worker Slot Tile Index: $TILE_INDEX"
+echo " Target Date: ${TARGET_DATE:-$START_DATE}"
+echo "================================================================="
+
+TARGET_DATE=${TARGET_DATE:-$START_DATE}
+
+# Execute Python script and check exit status
+if python3 -u 4_process_kndvi_monthly_500m.py "$TILE_INDEX" "$TARGET_DATE" \
+  >> "logs/live_array_hls_tile_${TILE_INDEX}.out" \
+  2>> "logs/live_array_hls_tile_${TILE_INDEX}.err"; then
+    
+    echo "🏁 Array slot $TILE_INDEX for date $TARGET_DATE has completed cleanly."
+
+else
+    EXIT_CODE=$?
+    echo "❌ ERROR: Array slot $TILE_INDEX for year $TARGET_YEAR failed with exit code $EXIT_CODE." >&2
+    exit $EXIT_CODE
+fi

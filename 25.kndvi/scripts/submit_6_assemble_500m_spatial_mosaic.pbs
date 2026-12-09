@@ -1,0 +1,38 @@
+#!/bin/bash
+#PBS -P ey42
+#PBS -N spatial_mosaic_500m
+#PBS -q normal
+#PBS -l walltime=10:00:00
+#PBS -l ncpus=2
+#PBS -l mem=128GB
+#PBS -l storage=scratch/ey42
+#PBS -o logs/
+#PBS -e logs/
+#PBS -m abe
+#PBS -r y
+
+# Exit immediately if any command fails
+set -e
+
+# Activate python environment layout
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/conda_envs/minicube
+
+cd $PBS_O_WORKDIR
+
+# Map the target date or year
+TARGET_DATE=${TARGET_DATE:-$START_DATE}
+
+echo "================================================================="
+echo " Initializing Fast Spatial Mosaic Assembler"
+echo " Target Processing Date: ${TARGET_DATE}"
+echo "================================================================="
+date
+
+# Execute the mosaic pipeline passing the environment variable directly
+python3 -u 6_assemble_500m_spatial_mosaic.py "${TARGET_DATE}"
+
+echo "================================================================="
+echo " Assembly Run Completed Successfully"
+echo "================================================================="
+date

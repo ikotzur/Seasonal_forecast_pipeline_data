@@ -1,0 +1,48 @@
+#!/bin/bash
+#PBS -N gee_kndvi_start
+#PBS -P ey42
+#PBS -q copyq
+#PBS -l walltime=01:00:00
+#PBS -l mem=4GB
+#PBS -l ncpus=1
+#PBS -l storage=scratch/ey42
+#PBS -l wd
+#PBS -m abe
+#PBS -o logs/
+#PBS -e logs/
+
+# Ensure the log directory exists
+mkdir -p logs/
+
+if [ -f "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh" ]; then
+    source "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh"
+fi
+
+# Check if START_DATE and END_DATE were provided via qsub
+if [ -z "$START_DATE" ] || [ -z "$END_DATE" ]; then
+    echo "Error: START_DATE and END_DATE must be provided."
+    echo "Usage: qsub -v START_DATE=2026-07-01,END_DATE=2026-08-01 submit_0_gee_export.pbs"
+    exit 1
+fi
+
+echo "=========================================================="
+echo "Starting GEE Export Job (Start Only)"
+echo "Start Date: $START_DATE"
+echo "End Date: $END_DATE"
+echo "=========================================================="
+
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/conda_envs/minicube
+
+# Run the python script with --no-wait to avoid burning walltime
+python3 0_gee_export.py --start "$START_DATE" --end "$END_DATE" --no-wait
+
+# Capture the exit status of the python script
+PYTHON_EXIT_CODE=$?
+
+if [ $PYTHON_EXIT_CODE -eq 0 ]; then
+    echo "GEE Export Tasks Submitted successfully."
+else
+    echo "Error: Python script exited with code $PYTHON_EXIT_CODE"
+    exit $PYTHON_EXIT_CODE
+fi

@@ -1,0 +1,55 @@
+#!/bin/bash
+#PBS -P ey42
+#PBS -q copyq
+#PBS -l walltime=10:00:00
+#PBS -l ncpus=1
+#PBS -l mem=8GB
+#PBS -l jobfs=4GB
+#PBS -l storage=scratch/ey42+gdata/ey42
+#PBS -N new_ba_pipeline
+#PBS -o /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/11.MODIS_VIIRS_BA/new_pipeline_output.log
+#PBS -e /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/11.MODIS_VIIRS_BA/new_pipeline_error.log
+#PBS -l wd
+
+# -----------------------------------------------------------------------
+# MUST use copyq — this job downloads from NASA LP DAAC (needs internet).
+# normal queue has no internet access.
+#
+# GDAL note: python3/3.11.7 auto-loads a default gdal that conflicts
+# with gdal/3.6.4, so we must unload it first before loading 3.6.4.
+# gdal/3.6.4 is required for HDF4 support (gdal_translate, gdalinfo).
+# -----------------------------------------------------------------------
+
+SCRIPT_DIR=/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/11.MODIS_VIIRS_BA
+
+if [ -f "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh" ]; then
+    source "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh"
+fi
+
+if [ -f /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh ] && [ -d /scratch/ey42/ik6014/conda_envs/firedpy ]; then
+    source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+    conda activate /scratch/ey42/ik6014/conda_envs/firedpy
+    export PROJ_DATA=/scratch/ey42/ik6014/conda_envs/firedpy/share/proj
+elif [ -f ~/venvs/elevation_env/bin/activate ]; then
+    module load python3/3.11.7
+    source ~/venvs/elevation_env/bin/activate
+    module unload gdal
+    module load gdal/3.6.4
+fi
+
+export HDF5_USE_FILE_LOCKING=FALSE
+
+# Fail fast if gdal_translate not on PATH
+if ! command -v gdal_translate &> /dev/null; then
+    echo "ERROR: gdal_translate not found — check gdal module load above."
+    exit 1
+fi
+
+if [ ! -f "$SCRIPT_DIR/modis_vnp_common.py" ] || \
+   [ ! -f "$SCRIPT_DIR/generic_ba_pipeline.py" ] || \
+   [ ! -f "$SCRIPT_DIR/run_new_pipeline.py" ]; then
+    echo "ERROR: one or more .py files missing from $SCRIPT_DIR"
+    exit 1
+fi
+
+python3 $SCRIPT_DIR/run_new_pipeline.py

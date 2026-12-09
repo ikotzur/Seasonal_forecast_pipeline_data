@@ -1,0 +1,26 @@
+#!/bin/bash
+#PBS -P ey42
+#PBS -N checking_ignitions
+#PBS -q normal
+#PBS -l walltime=01:00:00
+#PBS -l mem=64GB
+#PBS -l ncpus=16
+#PBS -l jobfs=40GB
+#PBS -l storage=scratch/ey42
+#PBS -l wd
+#PBS -o logs/
+#PBS -e logs/
+
+# Ensure the logs directory exists before the job starts writing to it
+mkdir -p logs
+
+# Load your conda environment (adjust path if needed based on your previous scripts)
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/ik6014/conda_envs/firedpy
+
+# Dask best practices for Gadi: Configure Dask to use the local compute node's jobfs
+export DASK_TEMPORARY_DIRECTORY=$PBS_JOBFS
+
+echo "Starting Dask processing script..."
+python3 checking_ignitions.py
+echo "Processing complete."

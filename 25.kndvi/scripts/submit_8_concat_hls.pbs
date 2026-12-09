@@ -1,0 +1,48 @@
+#!/bin/bash
+#PBS -N concat_hls
+#PBS -P ey42
+#PBS -q normal
+#PBS -J 1-3
+#PBS -l walltime=04:00:00
+#PBS -l mem=32GB
+#PBS -l ncpus=4
+#PBS -l jobfs=10GB
+#PBS -l storage=scratch/ey42
+#PBS -o logs/
+#PBS -e logs/
+#PBS -m abe
+#PBS -r y
+
+set -e
+
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/conda_envs/minicube
+
+INPUT_DIR="$PBS_O_WORKDIR/Monthly_Yearly_Outputs"
+OUTPUT_DIR="$PBS_O_WORKDIR/Monthly_Outputs"
+
+mkdir -p "$OUTPUT_DIR"
+cd $PBS_O_WORKDIR
+
+# Map the PBS Array Index (1, 2, or 3) to a specific variable name
+case $PBS_ARRAY_INDEX in
+    1) var="kNDVI" ;;
+    2) var="pulse_magnitude" ;;
+    3) var="time_since_peak" ;;
+esac
+
+# Convert variable name to lowercase for the final output filename
+clean_var=$(echo "$var" | tr '[:upper:]' '[:lower:]')
+
+TARGET_DATE=${TARGET_DATE:-$START_DATE}
+
+echo "=========================================================="
+echo "Array Job ID: $PBS_ARRAY_INDEX"
+echo "Processing variable: $var -> ${clean_var}_monthly_005_Aus.nc"
+echo "Target Date: $TARGET_DATE"
+echo "=========================================================="
+
+# Run the python-based in-place append
+python3 8_concat_hls.py "$var" "$TARGET_DATE"
+
+echo "Job index $PBS_ARRAY_INDEX ($var) complete!"

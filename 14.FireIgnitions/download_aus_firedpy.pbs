@@ -1,0 +1,24 @@
+#!/bin/bash
+#PBS -P ey42
+#PBS -N download_firedpy_aus
+#PBS -q copyq
+#PBS -l walltime=02:00:00
+#PBS -l mem=8GB
+#PBS -l ncpus=1
+#PBS -l storage=scratch/ey42
+#PBS -l wd
+#PBS -o logs/
+#PBS -e logs/
+
+if [ -f "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh" ]; then
+    source "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh"
+fi
+
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/ik6014/conda_envs/firedpy
+
+export PYTHONPATH="/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/14.FireIgnitions/firedpy:${PYTHONPATH:-}"
+
+python3 /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/14.FireIgnitions/download_firedpy.py -p \
+ /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/14.FireIgnitions/0.Raw_data/ \
+ -c Australia -y1 ${START_YEAR:-2024} -y2 ${END_YEAR:-2026}

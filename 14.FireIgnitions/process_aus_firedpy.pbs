@@ -1,0 +1,26 @@
+#!/bin/bash
+#PBS -P ey42
+#PBS -N process_firedpy_aus
+#PBS -q normal
+#PBS -l walltime=02:00:00
+#PBS -l mem=64GB
+#PBS -l ncpus=16
+#PBS -l storage=scratch/ey42
+#PBS -l wd
+#PBS -o logs/
+#PBS -e logs/
+
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/ik6014/conda_envs/firedpy
+
+export PROJ_DATA=/scratch/ey42/ik6014/conda_envs/firedpy/share/proj
+export PYTHONPATH="/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/14.FireIgnitions/firedpy:${PYTHONPATH:-}"
+
+# Normal queue processing script
+firedpy --project_directory /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/14.FireIgnitions/0.Raw_data/ \
+--country Australia --start_year ${START_YEAR:-2024} --end_year ${END_YEAR:-2026} \
+--n_cores 16 --shape_type gpkg --skip_download
+
+# Append new fire events to historical record
+echo "Appending new fire events to historical record..."
+python3 /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/14.FireIgnitions/append_firedpy_events.py

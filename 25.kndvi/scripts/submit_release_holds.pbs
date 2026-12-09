@@ -1,0 +1,33 @@
+#!/bin/bash
+#PBS -N release_kndvi_holds
+#PBS -P ey42
+#PBS -q copyq
+#PBS -l walltime=00:05:00
+#PBS -l mem=1GB
+#PBS -l ncpus=1
+#PBS -l storage=scratch/ey42
+#PBS -l wd
+#PBS -j oe
+#PBS -o logs/
+
+set -euo pipefail
+
+if [ -z "${HOLD_JOBS:-}" ]; then
+    echo "No HOLD_JOBS specified; nothing to release."
+    exit 0
+fi
+
+echo "=========================================================="
+echo "Releasing downstream master-pipeline user holds"
+echo "Time      : $(date)"
+echo "HOLD_JOBS : ${HOLD_JOBS}"
+echo "=========================================================="
+
+IFS=':' read -ra JOBS <<< "$HOLD_JOBS"
+for jid in "${JOBS[@]}"; do
+    [ -z "$jid" ] && continue
+    echo "Running: qrls $jid"
+    qrls "$jid" || echo "WARNING: qrls $jid returned non-zero (job may already be released or finished)."
+done
+
+echo "Done."

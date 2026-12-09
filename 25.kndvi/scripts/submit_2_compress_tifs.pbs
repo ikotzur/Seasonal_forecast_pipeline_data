@@ -1,0 +1,20 @@
+#!/bin/bash
+#PBS -P ey42
+#PBS -N hls_compress_cogs
+#PBS -q normal
+#PBS -l walltime=08:00:00
+#PBS -l mem=48GB
+#PBS -l ncpus=16
+#PBS -l storage=scratch/ey42
+#PBS -r y
+#PBS -o logs/cog_compress.out
+#PBS -e logs/cog_compress.err
+
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/conda_envs/minicube
+
+cd $PBS_O_WORKDIR
+mkdir -p logs
+
+echo "Starting parallel compression pipeline..."
+python3 2_compress_tifs.py

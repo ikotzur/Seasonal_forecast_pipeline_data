@@ -1,0 +1,74 @@
+#!/bin/bash
+#PBS -N rclone_update
+#PBS -P ey42
+#PBS -q copyq
+#PBS -l walltime=10:00:00
+#PBS -l mem=4GB
+#PBS -l ncpus=1
+#PBS -l storage=scratch/ey42
+#PBS -m abe
+#PBS -o logs/
+#PBS -e logs/
+
+module load rclone
+
+if [ -f "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh" ]; then
+    source "/scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.credentials/setup_ey42_credentials.sh"
+fi
+
+cd "$PBS_O_WORKDIR"
+
+REMOTE="gdrive:GEE_HLS_16day_kNDVI_Australia_Native30m"
+RAW_DIR="$PBS_O_WORKDIR/GEE_HLS_16day_kNDVI_Australia_Native30m"
+COMPRESSED_DIR="$PBS_O_WORKDIR/GEE_HLS_16day_kNDVI_Australia_Native30m_compressed"
+DEST_DIR="$RAW_DIR"
+
+# Create log/destination directories if they don't exist
+mkdir -p logs/ "$DEST_DIR"
+
+echo "Starting rclone sync to $DEST_DIR"
+
+# If SYNC_YEAR is passed via qsub, filter by it.
+if [ "$START_YEAR" == "$END_YEAR" ]; then
+    echo "Filtering sync for single year: $START_YEAR"
+    YEAR_PATTERN="*_${START_YEAR}_*"
+    LOG_FILE="logs/rclone_transfer_${START_YEAR}.log"
+else
+    echo "Cross-year sync detected: $START_YEAR and $END_YEAR"
+    YEARS=$(seq -s, $START_YEAR $END_YEAR)
+    YEAR_PATTERN="*_{${YEARS}}_*"
+    LOG_FILE="logs/rclone_transfer_${START_YEAR}_${END_YEAR}.log"
+fi
+
+# --------------------------------------------------------------------
+# Build an rclone filter file. Rules are evaluated top-down, first match wins:
+#   1. Exclude any tile that already exists on NCI, either uncompressed
+#      (RAW_DIR) or already compressed by step 2 (COMPRESSED_DIR).
+#   2. Include tiles matching the requested year(s).
+#   3. Exclude everything else.
+# Glob metacharacters in filenames are escaped so names match literally.
+# --------------------------------------------------------------------
+FILTER_FILE=$(mktemp "${TMPDIR:-/tmp}/rclone_filter_XXXXXX.txt")
+trap 'rm -f "$FILTER_FILE"' EXIT
+
+find "$RAW_DIR" "$COMPRESSED_DIR" -maxdepth 1 -type f -name '*.tif' -printf '%f\n' 2>/dev/null \
+    | sort -u \
+    | sed 's/[][*?{}\\]/\\&/g; s|^|- /|' > "$FILTER_FILE"
+N_LOCAL=$(wc -l < "$FILTER_FILE")
+echo "+ ${YEAR_PATTERN}" >> "$FILTER_FILE"
+echo "- **" >> "$FILTER_FILE"
+
+echo "Skipping $N_LOCAL tile(s) already present in $RAW_DIR or $COMPRESSED_DIR"
+
+rclone copy "$REMOTE" \
+    "$DEST_DIR" \
+    --filter-from "$FILTER_FILE" \
+    --update -v > "$LOG_FILE" 2>&1
+RCLONE_EXIT=$?
+
+if [ $RCLONE_EXIT -ne 0 ]; then
+    echo "❌ rclone exited with code $RCLONE_EXIT (see $LOG_FILE)"
+    exit $RCLONE_EXIT
+fi
+
+echo "Rclone sync complete."

@@ -1,0 +1,24 @@
+#!/bin/bash
+#PBS -N export_2month_cubes
+#PBS -P ey42
+#PBS -q normal
+#PBS -l walltime=01:00:00
+#PBS -l ncpus=4
+#PBS -l mem=16GB
+#PBS -l storage=scratch/ey42
+#PBS -l wd
+#PBS -j oe
+#PBS -o /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/latest_2month_export/pbs_export.log
+
+set -euo pipefail
+
+cd /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data
+mkdir -p latest_2month_export
+
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/conda_envs/minicube
+
+export HDF5_USE_FILE_LOCKING=FALSE
+export PYTHONUNBUFFERED=1
+
+python3 -u export_latest_two_months.py --months 2 "$@"

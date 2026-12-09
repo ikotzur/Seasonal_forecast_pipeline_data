@@ -1,0 +1,56 @@
+#!/bin/bash
+#
+# pbs_process_awra.sh
+# ====================
+# Processes AWRA-L v7 NetCDF files directly from /g/data/iu04.
+# PBS array job: 7 tasks, one per variable, run in parallel.
+#
+# Submit with:
+#     qsub pbs_process_awra.sh
+#
+#PBS -P ey42
+#PBS -q normal
+#PBS -J 1-7
+#PBS -l walltime=03:00:00
+#PBS -l ncpus=2
+#PBS -l mem=190GB
+#PBS -l storage=scratch/ey42+gdata/ey42+gdata/iu04
+#PBS -N awra_process
+#PBS -r y
+#PBS -o /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/13.AWRA-L/logs/
+#PBS -e /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/13.AWRA-L/logs/
+#PBS -l wd
+
+VARIABLES=(s0 sd ss qtot etot e0 dd)
+VAR=${VARIABLES[$PBS_ARRAY_INDEX-1]}
+
+echo "=============================================="
+echo "  AWRA-L Direct Processing Job"
+echo "  PBS Array Job : index=${PBS_ARRAY_INDEX}"
+echo "  Variable      : ${VAR}"
+echo "  Host          : $(hostname)"
+echo "  Start         : $(date)"
+echo "=============================================="
+
+mkdir -p /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/13.AWRA-L/logs
+mkdir -p /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/13.AWRA-L/2.monthly_cubes
+
+if [ -f /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh ] && [ -d /scratch/ey42/ik6014/conda_envs/firedpy ]; then
+    source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+    conda activate /scratch/ey42/ik6014/conda_envs/firedpy
+    export PROJ_DATA=/scratch/ey42/ik6014/conda_envs/firedpy/share/proj
+elif [ -f ~/venvs/elevation_env/bin/activate ]; then
+    module load python3/3.11.7
+    source ~/venvs/elevation_env/bin/activate
+fi
+
+cd /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/13.AWRA-L
+
+python3 1_process_awra_direct.py "${VAR}"
+
+EXIT_CODE=$?
+echo ""
+echo "=============================================="
+echo "  Finished : ${VAR}  Exit: ${EXIT_CODE}  End: $(date)"
+echo "=============================================="
+exit ${EXIT_CODE}

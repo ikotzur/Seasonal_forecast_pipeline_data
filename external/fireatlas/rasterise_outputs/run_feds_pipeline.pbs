@@ -1,0 +1,72 @@
+#!/bin/bash
+#PBS -N feds_pipeline
+#PBS -P ey42
+#PBS -q normal
+#PBS -l walltime=08:30:00
+#PBS -l ncpus=16
+#PBS -l mem=64GB
+#PBS -l jobfs=50GB
+#PBS -l storage=scratch/ey42+gdata/ey42
+#PBS -l wd
+#PBS -j oe
+#PBS -o /scratch/ey42/ik6014/fireatlas/rasterise_outputs/logs/
+
+set -euo pipefail
+
+cd /scratch/ey42/ik6014/fireatlas/rasterise_outputs
+mkdir -p logs
+
+#Examples:
+#  Full pipeline:
+#    qsub -v START_DATE=2025-09-01,END_DATE=2026-09-30 run_feds_pipeline.pbs
+#  Skip ingest (use existing allfires/allpixels):
+#    qsub -v START_DATE=2025-09-01,END_DATE=2026-09-30,SKIP_INGEST=1 run_feds_pipeline.pbs
+#    qsub -v "START_DATE=2025-09-01,END_DATE=2026-09-30,EXTRA_ARGS=--skip-ingest" run_feds_pipeline.pbs
+#  Skip ingest and resume from last saved checkpoint:
+#    qsub -v "START_DATE=2025-09-01,END_DATE=2026-09-30,EXTRA_ARGS=--skip-merge --resume" run_feds_pipeline.pbs
+START_DATE="${START_DATE:-}"
+END_DATE="${END_DATE:-}"
+SKIP_INGEST="${SKIP_INGEST:-0}"
+SKIP_MERGE="${SKIP_MERGE:-0}"
+REPLACE_EXISTING="${REPLACE_EXISTING:-0}"
+EXTRA_ARGS="${EXTRA_ARGS:-}"
+
+# Load Python environment
+source /scratch/ey42/aw1142/Seasonal_forecast_pipeline_data/.envs/miniforge3/etc/profile.d/conda.sh
+conda activate /scratch/ey42/ik6014/conda_envs/fireatlas
+
+export OMP_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export NUMEXPR_NUM_THREADS=1
+export HDF5_USE_FILE_LOCKING=FALSE
+export PYTHONUNBUFFERED=1
+
+CMD=(
+    python3 -u run_feds_pipeline.py
+)
+
+if [[ -n "${START_DATE}" ]]; then
+    CMD+=(--start-date "${START_DATE}")
+fi
+if [[ -n "${END_DATE}" ]]; then
+    CMD+=(--end-date "${END_DATE}")
+fi
+
+if [[ "${SKIP_INGEST}" == "1" || "${SKIP_INGEST}" == "true" ]]; then
+    CMD+=(--skip-ingest)
+fi
+if [[ "${SKIP_MERGE}" == "1" || "${SKIP_MERGE}" == "true" ]]; then
+    CMD+=(--skip-merge)
+fi
+if [[ "${REPLACE_EXISTING}" == "1" || "${REPLACE_EXISTING}" == "true" ]]; then
+    CMD+=(--replace-existing)
+fi
+if [[ -n "${EXTRA_ARGS}" ]]; then
+    # shellcheck disable=SC2206
+    CMD+=(${EXTRA_ARGS})
+fi
+
+echo "Running: ${CMD[*]}"
+"${CMD[@]}"
+
